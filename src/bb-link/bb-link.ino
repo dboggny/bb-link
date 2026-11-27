@@ -18,6 +18,14 @@ const char *logLevels[] = {"OFF", "FATAL", "ERROR", "WARNING", "INFO", "TRACE", 
 #include "Adapter.h"
 Adapter *adapter = nullptr;
 
+#include "WxMeter.h"
+#if WX_METER_ENABLED
+WxMeter *wxMeter = nullptr;
+unsigned long lastWxReport = 0;
+#define WX_REPORT_INTERVAL 5000 // ms between status lines on the serial monitor
+void reportWx();
+#endif
+
 void setup()
 {
   // Slow down to save power
@@ -46,12 +54,53 @@ void setup()
   Serial.printf("Log level: %s\n", logLevels[Log.getLevel()]);
 
   adapter->init();
+
+#if WX_METER_ENABLED
+  // Bridge::init() has started BLE by now, so the meter client can share it
+  wxMeter = new WxMeter();
+  wxMeter->init();
+#endif
 }
 
 void loop()
 {
   adapter->perform();
+
+#if WX_METER_ENABLED
+  wxMeter->perform();
+  reportWx();
+#endif
 }
+
+#if WX_METER_ENABLED
+// Bench test output: the latest meter reading next to the link and memory status
+void reportWx()
+{
+  if (millis() - lastWxReport < WX_REPORT_INTERVAL)
+  {
+    return;
+  }
+  lastWxReport = millis();
+
+  const char *radio = adapter->bridge.btcConnected() ? "up" : "down";
+  const char *both = adapter->bridge.isReady() ? "yes" : "no";
+
+  WxPacket p;
+  uint32_t ageMs = 0;
+  if (wxMeter->getLatest(&p, &ageMs))
+  {
+    Serial.printf("WX: meter=%s age=%ums wind=%u temp=%.1fC rh=%u%% p=%.1fhPa hdg=%.0f pkts=%u | radio=%s radio+phone=%s | heap=%u min=%u\n",
+                  wxMeter->isConnected() ? "up" : "down", (unsigned)ageMs, p.windRaw, p.tempTenthsC / 10.0f, p.humidityPct,
+                  p.pressureTenthsHpa / 10.0f, wxHeadingDegrees(p, WX_COMPASS_CENTER_MAG1, WX_COMPASS_CENTER_MAG3),
+                  (unsigned)wxMeter->packetCount(), radio, both, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap());
+  }
+  else
+  {
+    Serial.printf("WX: meter=%s no data yet | radio=%s radio+phone=%s | heap=%u min=%u\n",
+                  wxMeter->isConnected() ? "up" : "down", radio, both, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap());
+  }
+}
+#endif
 
 void logPrintPrefix(Print* _logOutput, int logLevel)
 {

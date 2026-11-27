@@ -1,0 +1,33 @@
+name: Compile check
+# Builds the firmware for the TinyPICO and runs the packet decoder test.
+# Runs on pushes to the weather meter branch, or by hand from the Actions tab.
+on:
+  push:
+    branches:
+      - wx-meter-bench
+  workflow_dispatch:
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v3
+      - name: Run packet decoder test
+        run: make -C tests/WxPacketTest run
+      - name: Set up Arduino CLI
+        uses: arduino/setup-arduino-cli@v1
+      - name: Install core
+        run: |
+          arduino-cli core update-index
+          arduino-cli core install --additional-urls "https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json" esp32:esp32@2.0.15
+      - name: Install libraries
+        run: |
+          arduino-cli lib install "TinyPICO Helper Library"@1.4.0
+          arduino-cli lib install "FreeRTOS"@11.0.1-5
+          arduino-cli lib install "ArduinoQueue"@1.2.5
+          arduino-cli lib install "ArduinoLog"@1.1.1
+          arduino-cli lib install "AUnit"@1.7.1
+      - name: Compile TinyPICO
+        run: |
+          arduino-cli compile --fqbn esp32:esp32:tinypico src/bb-link/bb-link.ino
