@@ -13,6 +13,7 @@
 #include "THD7x.h"
 #include "FiniteStateMachine.h"
 #include "KISSInterceptor.h"
+#include "WxAprs.h"
 
 #if !defined(CONFIG_BT_ENABLED) || !defined(CONFIG_BLUEDROID_ENABLED)
 #error Bluetooth is not enabled! Please run `make menuconfig` to and enable it
@@ -47,6 +48,12 @@ public:
   BLEServer * getBLEServer();
   String getAdapterName();
   
+  // Weather beacon support: sends a ready-made KISS frame to the radio, and shares what was learned
+  // about the station (callsign from the radio, position and altitude from the phone's beacons).
+  bool injectKissFrame(const uint8_t *data, size_t len);
+  bool getWxStation(WxStation *out, bool *changedSinceLastCall);
+  void loadWxStation(const WxStation &saved);
+
   BluetoothSerial btSerial;
 
 private:
@@ -67,6 +74,13 @@ private:
   vfo_mode_t previousMode = modeUnknown;
 
   KISSInterceptor kissInterceptor = KISSInterceptor();
+
+  portMUX_TYPE wxMux = portMUX_INITIALIZER_UNLOCKED;
+  WxStation wxStation = {};
+  WxKissDeframer wxDeframer;
+  bool wxStationDirty = false;
+  void wxLearnFromPhone(const uint8_t *data, size_t len);
+  void wxSetStation(const WxStation &s);
 
   BLEState bleDisconnectedState;
   BLEState bleConnectedState;

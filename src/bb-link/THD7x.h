@@ -63,6 +63,7 @@ class THD7x
     bool getTNC(vfo_t *vfo, tnc_mode_t *mode);
 
     bool getRadioId(char *radioId, int len);
+    bool getCallsign(char *callsign, int len);
 
     void exitKISS();
     bool isKISSMode();

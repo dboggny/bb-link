@@ -13,6 +13,7 @@
 
 #define BYTE_TRANSMIT_TIME 7             // Aprox time in ms to transmit a byte at 1200 baud
 #define RETRY_BTC_CONNECT_INTERVAL 15000 // Try to connect to radio Bluetooth Classic interface every x ms
+#define CMD_CALLSIGN_LEN 16
 const size_t RX_BUF_SIZE = 1024;         // BLE 4.2 supports up to 512. MTU is negotiated by client.
 
 const char PREF_RADIO_NAME[] = "radioName";
@@ -161,6 +162,89 @@ String Bridge::getAdapterName()
 bool Bridge::isReady()
 {
   return (bleStateMachine.isInState(bleConnectedState) && btcStateMachine.isInState(btcConnectedState));
+}
+
+/*
+  Weather beacon support
+*/
+bool Bridge::injectKissFrame(const uint8_t *data, size_t len)
+{
+  // Only while the radio is in KISS mode for the phone, and never in the middle of the phone's
+  // own transmission or while a radio command is being processed.
+  if (!isReady() || isTx() || processingCmdQueue || !cmdQueue.isEmpty())
+  {
+    return false;
+  }
+  Log.traceln("WX > BTC: %i", len);
+  btSerial.write(data, len);
+  setTxLinger(BYTE_TRANSMIT_TIME * len);
+  return true;
+}
+
+bool Bridge::getWxStation(WxStation *out, bool *changedSinceLastCall)
+{
+  portENTER_CRITICAL(&wxMux);
+  *out = wxStation;
+  *changedSinceLastCall = wxStationDirty;
+  wxStationDirty = false;
+  portEXIT_CRITICAL(&wxMux);
+  return out->haveCall || out->havePos;
+}
+
+// Fills in what is missing from a copy saved in flash; anything already learned stays.
+void Bridge::loadWxStation(const WxStation &saved)
+{
+  WxStation s;
+  portENTER_CRITICAL(&wxMux);
+  s = wxStation;
+  portEXIT_CRITICAL(&wxMux);
+  if (!s.haveCall && saved.haveCall)
+  {
+    strcpy(s.call, saved.call);
+    s.haveCall = true;
+  }
+  if (!s.havePos && saved.havePos)
+  {
+    strcpy(s.lat, saved.lat);
+    strcpy(s.lon, saved.lon);
+    s.havePos = true;
+  }
+  if (!s.haveAlt && saved.haveAlt)
+  {
+    s.altFeet = saved.altFeet;
+    s.haveAlt = true;
+  }
+  wxSetStation(s);
+}
+
+void Bridge::wxSetStation(const WxStation &s)
+{
+  portENTER_CRITICAL(&wxMux);
+  if (memcmp(&s, &wxStation, sizeof(s)) != 0)
+  {
+    wxStation = s;
+    wxStationDirty = true;
+  }
+  portEXIT_CRITICAL(&wxMux);
+}
+
+// Watches what the phone sends to the radio and picks up its position beacons
+void Bridge::wxLearnFromPhone(const uint8_t *data, size_t len)
+{
+  for (size_t i = 0; i < len; i++)
+  {
+    if (wxDeframer.feed(data[i]))
+    {
+      WxStation s;
+      portENTER_CRITICAL(&wxMux);
+      s = wxStation;
+      portEXIT_CRITICAL(&wxMux);
+      if (wxLearnFromFrame(wxDeframer.frame(), wxDeframer.frameLen(), &s))
+      {
+        wxSetStation(s);
+      }
+    }
+  }
 }
 
 bool Bridge::btcConnected()
@@ -737,6 +821,7 @@ void Bridge::onWrite(BLECharacteristic *pCharacteristic)
       }
 
       Log.traceln("BLE > BTC: %i", txValue.length());
+      wxLearnFromPhone(pCharacteristic->getData(), txValue.length());
       btSerial.write(pCharacteristic->getData(), txValue.length());
       setTxLinger(BYTE_TRANSMIT_TIME * txValue.length());
     }
@@ -935,6 +1020,21 @@ void Bridge::bleConnectedEnter()
         if (previousTNCMode == tncUnknown)
         {
           previousTNCMode = mode;
+        }
+
+        // The radio's own callsign, for the weather beacon (nothing to type in)
+        char radioCall[CMD_CALLSIGN_LEN];
+        if (thd7x.getCallsign(radioCall, sizeof(radioCall)))
+        {
+          WxStation s;
+          portENTER_CRITICAL(&wxMux);
+          s = wxStation;
+          portEXIT_CRITICAL(&wxMux);
+          if (wxSetCallsign(&s, radioCall))
+          {
+            Log.infoln("WX: radio callsign %s", s.call);
+            wxSetStation(s);
+          }
         }
 
         // As long as BLE is connected, we want the radio to be in KISS mode so application

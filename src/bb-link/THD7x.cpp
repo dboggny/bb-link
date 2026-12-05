@@ -112,6 +112,20 @@ bool THD7x::getRadioId(char *radioId, int len) {
   return false;
 }
 
+/*
+  https://github.com/LA3QMA/TH-D74-Kenwood/blob/master/commands/CS.md
+  Reads the radio's own callsign (menu 500). The reply is "CS CALLSIGN", or NOCALL when empty.
+*/
+bool THD7x::getCallsign(char *callsign, int len) {
+  char response[CMD_BUFFER_SIZE];
+  if (sendCmd("CS", response, CMD_BUFFER_SIZE)) {
+    strncpy(callsign, (const char *)&response[3], len - 1);
+    callsign[len - 1] = '\0';
+    return true;
+  }
+  return false;
+}
+
 void THD7x::exitKISS() {
   // https://www.ax25.net/kiss.aspx
   const unsigned char exitKISSSequence[] = { 0xC0, 0xFF, 0xC0 };

@@ -19,8 +19,10 @@ const char *logLevels[] = {"OFF", "FATAL", "ERROR", "WARNING", "INFO", "TRACE", 
 Adapter *adapter = nullptr;
 
 #include "WxMeter.h"
+#include "WxBeacon.h"
 #if WX_METER_ENABLED
 WxMeter *wxMeter = nullptr;
+WxBeacon *wxBeacon = nullptr;
 unsigned long lastWxReport = 0;
 #define WX_REPORT_INTERVAL 5000 // ms between status lines on the serial monitor
 void reportWx();
@@ -59,6 +61,8 @@ void setup()
   // Bridge::init() has started BLE by now, so the meter client can share it
   wxMeter = new WxMeter();
   wxMeter->init();
+  wxBeacon = new WxBeacon(wxMeter, &adapter->bridge);
+  wxBeacon->init();
 #endif
 }
 
@@ -68,6 +72,7 @@ void loop()
 
 #if WX_METER_ENABLED
   wxMeter->perform();
+  wxBeacon->perform();
   reportWx();
 #endif
 }
@@ -81,6 +86,10 @@ void reportWx()
     return;
   }
   lastWxReport = millis();
+
+  char beaconStatus[96];
+  wxBeacon->statusLine(beaconStatus, sizeof(beaconStatus));
+  Serial.printf("WXB: %s\n", beaconStatus);
 
   const char *radio = adapter->bridge.btcConnected() ? "up" : "down";
   const char *both = adapter->bridge.isReady() ? "yes" : "no";
