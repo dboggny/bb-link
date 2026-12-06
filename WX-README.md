@@ -45,7 +45,7 @@ Serial output: a `WX:` line every 5 seconds with meter, radio and phone state an
 
 - Wind speed is derived with `mph = word0 / 430`, and 0 below 300. This factor came from GPS-referenced car runs on one meter and is accurate to about plus or minus 15 to 20 percent in the 5 to 30 mph range. Light winds read a little low, and above about 35 mph it reads high. A public template for another WeatherFlow model uses a different scale, so other units may differ.
 - Wind direction is the meter's own compass heading. It is only the wind direction if the meter turns into the wind, for example on a freely turning vane, and it must be held or mounted upright. Near steel the compass can be unreliable.
-- Temperature reads high for the first minutes after the meter has been handled or is in sun.
+- Temperature reads high for the first minutes after the meter has been handled or is in sun. In one test it read 5 F warm in the first report, then settled to within 1 F of nearby airports. Let the meter sit outdoors for about 10 to 15 minutes before relying on the first reports.
 - The meter's live data is a 16-byte notification on characteristic `961F0005` in service `961F0001-D2D6-43E3-A417-3BB8217E0E01`: eight little-endian 16-bit words (wind counter, three magnetometer axes, temperature in tenths of a degree C, humidity in percent, pressure in tenths of hPa, and one unused word). See `WxPacket.h`.
 
 ## Known limits
