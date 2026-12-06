@@ -37,7 +37,6 @@ static const int WX_APRS_SSID = 13;
 #define WX_APRS_TOCALL "APZBBL"
 
 static const uint32_t WX_SEND_INTERVAL_MS = 5UL * 60UL * 1000UL;
-static const uint32_t WX_MINUTE_MS = 60UL * 1000UL;
 
 inline float wxWindMph(uint16_t raw)
 {
@@ -93,25 +92,10 @@ public:
       histCount++;
     }
 
-    if (!started)
-    {
-      started = true;
-      minuteStartMs = nowMs;
-    }
-    if (nowMs - minuteStartMs >= WX_MINUTE_MS)
-    {
-      if (minuteCount > 0)
-      {
-        lastMinuteMph = wxWindMph((uint16_t)(minuteSum / minuteCount));
-        haveMinute = true;
-      }
-      minuteSum = 0;
-      minuteCount = 0;
-      minuteStartMs = nowMs;
-    }
-    minuteSum += filtered;
-    minuteCount++;
-    curMinuteMph = wxWindMph((uint16_t)(minuteSum / minuteCount));
+    // Rolling 60 second average: one bin per second, so a report sees the last minute up to now
+    advance(nowMs);
+    binSum[binIdx] += filtered;
+    binCount[binIdx]++;
 
     if (filtered > peakRaw)
     {
@@ -136,7 +120,16 @@ public:
   }
 
   bool ready() const { return havePacket; }
-  float sustainedMph() const { return haveMinute ? lastMinuteMph : curMinuteMph; }
+  float sustainedMph() const
+  {
+    uint32_t sum = 0, n = 0;
+    for (int i = 0; i < WX_BINS; i++)
+    {
+      sum += binSum[i];
+      n += binCount[i];
+    }
+    return n ? wxWindMph((uint16_t)(sum / n)) : 0.0f;
+  }
   float gustMph() const { return wxWindMph(peakRaw); }
   bool hasDirection() const { return haveDir; }
   float directionDeg() const { return dirDeg; }
@@ -152,13 +145,41 @@ public:
 private:
   uint16_t hist[2] = {0, 0};
   uint8_t histCount = 0;
+  static const int WX_BINS = 60;
+  uint32_t binSum[WX_BINS] = {};
+  uint16_t binCount[WX_BINS] = {};
   bool started = false;
-  uint32_t minuteStartMs = 0;
-  uint32_t minuteSum = 0;
-  uint32_t minuteCount = 0;
-  float curMinuteMph = 0.0f;
-  float lastMinuteMph = 0.0f;
-  bool haveMinute = false;
+  uint32_t lastSec = 0;
+  int binIdx = 0;
+
+  // Moves to the bin for this second and clears the bins passed over (gaps with no data count as nothing)
+  void advance(uint32_t nowMs)
+  {
+    uint32_t sec = nowMs / 1000UL;
+    if (!started)
+    {
+      started = true;
+      lastSec = sec;
+      binIdx = (int)(sec % WX_BINS);
+      return;
+    }
+    uint32_t steps = sec - lastSec; // wraps cleanly
+    if (steps == 0)
+    {
+      return;
+    }
+    if (steps > WX_BINS)
+    {
+      steps = WX_BINS;
+    }
+    for (uint32_t i = 0; i < steps; i++)
+    {
+      binIdx = (binIdx + 1) % WX_BINS;
+      binSum[binIdx] = 0;
+      binCount[binIdx] = 0;
+    }
+    lastSec = sec;
+  }
   uint16_t peakRaw = 0;
   bool haveDir = false;
   float dirDeg = 0.0f;

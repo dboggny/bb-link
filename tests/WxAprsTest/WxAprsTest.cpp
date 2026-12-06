@@ -114,7 +114,7 @@ static void spikesAndGlitches()
   a.add(packet(40000), 2000); // negative glitch from the meter (as unsigned)
   CHECK(fabsf(a.gustMph() - 10.0f) < 0.1f, "glitch ignored, gust %f", a.gustMph());
 
-  // sustained uses the last full minute, gust is the peak
+  // sustained is the average of the last 60 seconds, gust is the peak
   WxAggregator b;
   uint32_t t = 0;
   for (int i = 0; i < 240; i++, t += 250)
@@ -125,8 +125,30 @@ static void spikesAndGlitches()
   {
     b.add(packet(8600), t);
   }
-  CHECK(fabsf(b.sustainedMph() - 10.0f) < 0.6f, "sustained %f", b.sustainedMph());
+  // last 60 s = 50 s at 10 mph and 10 s at 20 mph
+  CHECK(fabsf(b.sustainedMph() - 11.67f) < 0.4f, "sustained %f", b.sustainedMph());
   CHECK(fabsf(b.gustMph() - 20.0f) < 0.1f, "gust %f", b.gustMph());
+
+  // calm for 15 minutes, then 30 s of blowing at about 12 mph right before a report:
+  // the report sees it (the old one-minute buckets missed it when the report fell on the boundary)
+  WxAggregator c;
+  uint32_t u = 33900;
+  for (int i = 0; i < 15 * 60 * 20; i++, u += 50)
+  {
+    c.add(packet(0), u);
+  }
+  for (int i = 0; i < 30 * 20; i++, u += 50)
+  {
+    c.add(packet(5160), u);
+  }
+  CHECK(fabsf(c.sustainedMph() - 6.0f) < 0.6f, "blow then report: sustained %f", c.sustainedMph());
+
+  // after a long silence nothing stale is left
+  for (int i = 0; i < 40; i++) // the 3-sample median carries one old reading into the first samples
+  {
+    c.add(packet(0), u + 120000 + 50 * i);
+  }
+  CHECK(c.sustainedMph() < 0.1f, "stale data cleared: %f", c.sustainedMph());
 }
 
 static void callsigns()
