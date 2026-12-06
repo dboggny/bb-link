@@ -181,6 +181,15 @@ bool Bridge::injectKissFrame(const uint8_t *data, size_t len)
   return true;
 }
 
+uint32_t Bridge::msSincePhoneFrame()
+{
+  if (!wxPhoneFrameSeen)
+  {
+    return UINT32_MAX;
+  }
+  return millis() - wxLastPhoneFrameMs;
+}
+
 bool Bridge::getWxStation(WxStation *out, bool *changedSinceLastCall)
 {
   portENTER_CRITICAL(&wxMux);
@@ -235,6 +244,8 @@ void Bridge::wxLearnFromPhone(const uint8_t *data, size_t len)
   {
     if (wxDeframer.feed(data[i]))
     {
+      wxLastPhoneFrameMs = millis();
+      wxPhoneFrameSeen = true;
       WxStation s;
       portENTER_CRITICAL(&wxMux);
       s = wxStation;

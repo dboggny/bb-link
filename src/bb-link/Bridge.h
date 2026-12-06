@@ -53,6 +53,8 @@ public:
   bool injectKissFrame(const uint8_t *data, size_t len);
   bool getWxStation(WxStation *out, bool *changedSinceLastCall);
   void loadWxStation(const WxStation &saved);
+  // Milliseconds since the phone last sent a complete frame to the radio (UINT32_MAX if never)
+  uint32_t msSincePhoneFrame();
 
   BluetoothSerial btSerial;
 
@@ -79,6 +81,8 @@ private:
   WxStation wxStation = {};
   WxKissDeframer wxDeframer;
   bool wxStationDirty = false;
+  volatile uint32_t wxLastPhoneFrameMs = 0;
+  volatile bool wxPhoneFrameSeen = false;
   void wxLearnFromPhone(const uint8_t *data, size_t len);
   void wxSetStation(const WxStation &s);
 

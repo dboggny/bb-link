@@ -4,6 +4,8 @@
 #define WX_PREF_NAMESPACE "bb-wx"
 #define WX_FIRST_SEND_DELAY_MS 60000UL // a full minute of wind readings first
 #define WX_RETRY_MS 15000UL            // when not ready, look again after this long
+#define WX_PHONE_QUIET_MS 45000UL      // keep clear of the phone's own beacons: send only this long after its last frame
+#define WX_QUIET_RETRY_MS 3000UL       // while waiting for the phone to be quiet, look again after this long
 #define WX_MAX_DATA_AGE_MS 30000UL     // do not report from a meter that went quiet
 #define WX_SAVE_MIN_INTERVAL_MS 1800000UL // flash is not written more often than every 30 minutes
 
@@ -158,6 +160,15 @@ void WxBeacon::trySend(uint32_t nowMs)
   {
     skip(nowMs, "position not known yet (waiting for a position beacon from the phone)");
     nextSendMs = nowMs + WX_RETRY_MS;
+    return;
+  }
+
+  // The phone's own beacon and ours must not reach the radio together (an aprs.fi report went
+  // missing when they arrived within a second of each other). Wait until the phone has been quiet.
+  if (bridge->msSincePhoneFrame() < WX_PHONE_QUIET_MS)
+  {
+    skip(nowMs, "the phone just sent its own beacon");
+    nextSendMs = nowMs + WX_QUIET_RETRY_MS;
     return;
   }
 
