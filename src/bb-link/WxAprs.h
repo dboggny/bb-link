@@ -26,9 +26,10 @@ static const float WX_WIND_COUNTS_PER_MPH = 430.0f;
 static const uint16_t WX_WIND_CALM_BELOW = 300;
 static const uint16_t WX_WIND_MAX_VALID = 32767; // larger means the meter sent a negative glitch value
 
-// Magnetic declination, degrees east positive. NYC is about -13. Left at 0 on purpose (decision
-// 2026-11-28): the meter heading is magnetic and 13 degrees is within the accuracy needed.
-static const float WX_DECLINATION_DEG = 0.0f;
+// Magnetic declination, degrees east positive (true = magnetic + declination). NYC is about -13.
+// APRS and airport reports use true north, so the wind direction is corrected (decision 2026-12-05).
+// Set to 0 to send the meter's magnetic heading instead.
+static const float WX_DECLINATION_DEG = -13.0f;
 
 // Weather stations commonly use SSID -13, which keeps this station separate from the phone's -9 etc.
 static const int WX_APRS_SSID = 13;

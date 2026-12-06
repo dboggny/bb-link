@@ -65,7 +65,8 @@ static void infoField()
   char info[128];
   size_t n = wxFormatInfo(info, sizeof(info), st, r);
   CHECK(n > 0, "info built");
-  CHECK(strcmp(info, "!4043.84N/07336.10W_090/010g010t068r...p...P...h50b10142") == 0, "info was %s", info);
+  // meter pointing magnetic east (90) is 77 true with the -13 degree declination
+  CHECK(strcmp(info, "!4043.84N/07336.10W_077/010g010t068r...p...P...h50b10142") == 0, "info was %s", info);
 
   // 100 percent humidity is sent as 00
   WxAggregator b;
