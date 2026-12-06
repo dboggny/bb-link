@@ -41,7 +41,7 @@ private:
   uint32_t sentCount = 0;
   const char *lastResult = "none yet";
 
-  bool savedOnce = false;
+  bool savedThisBoot = false;
   uint32_t lastSaveMs = 0;
   WxStation lastSaved;
 

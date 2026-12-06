@@ -213,6 +213,22 @@ static void learning()
   learnFromPhone("!4043.84N/07336.10W>aprs.fi test /A=000090", "N0CALL-9", &st, &changed);
   CHECK(!changed, "no change the second time");
 
+  // the phone's altitude jumps around: each beacon moves the stored value a quarter of the way
+  learnFromPhone("!4043.84N/07336.10W>x /A=000010", "N0CALL-9", &st, &changed);
+  CHECK(st.altFeet == 70, "altitude smoothed down to %d", st.altFeet);
+  learnFromPhone("!4043.84N/07336.10W>x /A=000170", "N0CALL-9", &st, &changed);
+  CHECK(st.altFeet == 95, "altitude smoothed up to %d", st.altFeet);
+  WxStation alt;
+  wxStationInit(&alt);
+  learnFromPhone("!4043.84N/07336.10W>x /A=-00030", "N0CALL-9", &alt, &changed);
+  CHECK(alt.haveAlt && alt.altFeet == -30, "negative first altitude %d", alt.altFeet);
+  for (int i = 0; i < 20; i++)
+  {
+    learnFromPhone("!4043.84N/07336.10W>x /A=000045", "N0CALL-9", &alt, &changed);
+    learnFromPhone("!4043.84N/07336.10W>x /A=-00030", "N0CALL-9", &alt, &changed);
+  }
+  CHECK(alt.altFeet > -20 && alt.altFeet < 35, "alternating altitudes settle in the middle: %d", alt.altFeet);
+
   // with timestamp (@ type)
   WxStation st2;
   wxStationInit(&st2);

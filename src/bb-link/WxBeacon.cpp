@@ -51,7 +51,6 @@ void WxBeacon::loadSaved()
     Log.infoln("WX: loaded saved station call=%s pos=%s alt=%s", s.haveCall ? s.call : "-", s.havePos ? "yes" : "no", s.haveAlt ? "yes" : "no");
     bridge->loadWxStation(s);
     lastSaved = s;
-    savedOnce = true;
   }
 }
 
@@ -61,7 +60,9 @@ void WxBeacon::saveIfChanged(uint32_t nowMs)
   {
     return;
   }
-  if (savedOnce && nowMs - lastSaveMs < WX_SAVE_MIN_INTERVAL_MS)
+  // The first change after boot is saved at once (so a position learned right after power up
+  // survives the next reset); after that at most every 30 minutes.
+  if (savedThisBoot && nowMs - lastSaveMs < WX_SAVE_MIN_INTERVAL_MS)
   {
     return;
   }
@@ -84,7 +85,7 @@ void WxBeacon::saveIfChanged(uint32_t nowMs)
   }
   prefs.end();
   lastSaved = station;
-  savedOnce = true;
+  savedThisBoot = true;
   lastSaveMs = nowMs;
   Log.infoln("WX: station saved to flash");
 }
@@ -127,7 +128,7 @@ void WxBeacon::perform()
   if (changed)
   {
     Log.infoln("WX: station call=%s pos=%s %s alt=%s", station.haveCall ? station.call : "-",
-               station.havePos ? station.lat : "-", station.havePos ? station.lon : "", station.haveAlt ? "yes" : "no");
+               station.havePos ? station.lat : "-", station.havePos ? station.lon : "", station.haveAlt ? String(station.altFeet).c_str() : "no");
   }
   saveIfChanged(nowMs);
 

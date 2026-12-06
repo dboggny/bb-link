@@ -36,7 +36,8 @@ static const int WX_APRS_SSID = 13;
 // Experimental tocall (APZ prefix is reserved for experimental software).
 #define WX_APRS_TOCALL "APZBBL"
 
-static const uint32_t WX_SEND_INTERVAL_MS = 5UL * 60UL * 1000UL;
+// aprs.fi stored a station's weather only every 15 minutes or so when it was sent every 5, so 10 minutes
+static const uint32_t WX_SEND_INTERVAL_MS = 10UL * 60UL * 1000UL;
 
 inline float wxWindMph(uint16_t raw)
 {
@@ -601,7 +602,19 @@ inline bool wxParsePositionInfo(const char *info, size_t n, WxStation *st)
       }
       if (digits > 0)
       {
-        st->altFeet = neg ? -v : v;
+        // The phone's GPS altitude moves by tens of feet from one beacon to the next, which moves
+        // the sea-level pressure by a few tenths of an hPa. Move a quarter of the way to each new
+        // reading so the value settles.
+        int reading = neg ? -v : v;
+        if (st->haveAlt)
+        {
+          int diff = reading - st->altFeet;
+          st->altFeet += (diff >= 0) ? (diff + 2) / 4 : -((-diff + 2) / 4);
+        }
+        else
+        {
+          st->altFeet = reading;
+        }
         st->haveAlt = true;
         break;
       }
