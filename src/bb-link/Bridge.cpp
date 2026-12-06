@@ -250,8 +250,17 @@ void Bridge::wxLearnFromPhone(const uint8_t *data, size_t len)
       portENTER_CRITICAL(&wxMux);
       s = wxStation;
       portEXIT_CRITICAL(&wxMux);
+      bool keepAlt = (int32_t)(wxIgnoreAltUntilMs - millis()) > 0;
+      int oldAlt = s.altFeet;
+      bool oldHaveAlt = s.haveAlt;
       if (wxLearnFromFrame(wxDeframer.frame(), wxDeframer.frameLen(), &s))
       {
+        if (keepAlt)
+        {
+          // The phone's GPS altitude is wrong for the first minutes after the app starts; keep the old value
+          s.altFeet = oldAlt;
+          s.haveAlt = oldHaveAlt;
+        }
         wxSetStation(s);
       }
     }
@@ -1000,6 +1009,7 @@ void Bridge::bleDisconnectedExit()
 void Bridge::bleConnectedEnter()
 {
   Log.infoln("BLE: connected");
+  wxIgnoreAltUntilMs = millis() + WX_IGNORE_ALT_MS;
   clearAllPendingBTCData();
 
   if (useRigControl)

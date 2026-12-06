@@ -11,6 +11,9 @@
 #include <ArduinoQueue.h>
 
 #include "THD7x.h"
+
+// After the phone app connects, ignore the altitude in its beacons for this long (its GPS altitude is wrong at first)
+#define WX_IGNORE_ALT_MS 120000UL
 #include "FiniteStateMachine.h"
 #include "KISSInterceptor.h"
 #include "WxAprs.h"
@@ -83,6 +86,7 @@ private:
   bool wxStationDirty = false;
   volatile uint32_t wxLastPhoneFrameMs = 0;
   volatile bool wxPhoneFrameSeen = false;
+  volatile uint32_t wxIgnoreAltUntilMs = 0;
   void wxLearnFromPhone(const uint8_t *data, size_t len);
   void wxSetStation(const WxStation &s);
 
