@@ -26,6 +26,12 @@ static const float WX_WIND_COUNTS_PER_MPH = 430.0f;
 static const uint16_t WX_WIND_CALM_BELOW = 300;
 static const uint16_t WX_WIND_MAX_VALID = 32767; // larger means the meter sent a negative glitch value
 
+// Wind averaging follows the NWS CWOP guide ("Weather Station Siting, Performance, and Data Quality
+// Guide", section 3.c): mean wind speed and direction over the 2 minutes before the report, gust as
+// the peak over the 10 minutes before it. We report every 10 minutes, so the gust window is the
+// time since the last report (decision 2026-12-07).
+static const int WX_MEAN_WIND_SECONDS = 120;
+
 // Magnetic declination, degrees east positive (true = magnetic + declination). NYC is about -13.
 // APRS and airport reports use true north, so the wind direction is corrected (decision 2026-12-05).
 // Set to 0 to send the meter's magnetic heading instead.
@@ -71,9 +77,11 @@ inline int wxSeaLevelTenths(uint16_t stationTenthsHpa, float altitudeMeters)
 }
 
 /*
-  Averages the meter readings between beacons: sustained wind over the last full minute,
-  the peak as the gust, the last direction seen while the impeller was turning, and the
-  latest temperature, humidity and pressure.
+  Averages the meter readings for a report: sustained wind and wind direction over the last
+  2 minutes (direction is a speed-weighted circular mean of the samples where the impeller was
+  turning), the peak since the last report as the gust, and the latest temperature, humidity and
+  pressure. If the impeller did not turn in the last 2 minutes but did earlier in the interval,
+  the last direction seen while it was turning is used.
 */
 class WxAggregator
 {
@@ -94,7 +102,7 @@ public:
       histCount++;
     }
 
-    // Rolling 60 second average: one bin per second, so a report sees the last minute up to now
+    // Rolling 2 minute average: one bin per second, so a report sees the last 2 minutes up to now
     advance(nowMs);
     binSum[binIdx] += filtered;
     binCount[binIdx]++;
@@ -116,6 +124,9 @@ public:
       }
       dirDeg = d;
       haveDir = true;
+      float rad = d * 3.14159265f / 180.0f;
+      dirSin[binIdx] += (float)filtered * sinf(rad);
+      dirCos[binIdx] += (float)filtered * cosf(rad);
     }
     last = p;
     havePacket = true;
@@ -133,8 +144,12 @@ public:
     return n ? wxWindMph((uint16_t)(sum / n)) : 0.0f;
   }
   float gustMph() const { return wxWindMph(peakRaw); }
-  bool hasDirection() const { return haveDir; }
-  float directionDeg() const { return dirDeg; }
+  bool hasDirection() const { return haveDir || windowDirection(NULL); }
+  float directionDeg() const
+  {
+    float d;
+    return windowDirection(&d) ? d : dirDeg;
+  }
   const WxPacket &latest() const { return last; }
 
   // Start a new reporting interval (keeps the latest direction and readings)
@@ -147,9 +162,36 @@ public:
 private:
   uint16_t hist[2] = {0, 0};
   uint8_t histCount = 0;
-  static const int WX_BINS = 60;
+  static const int WX_BINS = WX_MEAN_WIND_SECONDS;
   uint32_t binSum[WX_BINS] = {};
   uint16_t binCount[WX_BINS] = {};
+  float dirSin[WX_BINS] = {}; // wind-weighted direction vector, per second
+  float dirCos[WX_BINS] = {};
+
+  // Mean direction over the window; false if the impeller did not turn in it (or the vectors cancel)
+  bool windowDirection(float *deg) const
+  {
+    float y = 0.0f, x = 0.0f;
+    for (int i = 0; i < WX_BINS; i++)
+    {
+      y += dirSin[i];
+      x += dirCos[i];
+    }
+    if (x * x + y * y < 1.0f)
+    {
+      return false;
+    }
+    if (deg)
+    {
+      float d = atan2f(y, x) * 180.0f / 3.14159265f;
+      if (d < 0.0f)
+      {
+        d += 360.0f;
+      }
+      *deg = d;
+    }
+    return true;
+  }
   bool started = false;
   uint32_t lastSec = 0;
   int binIdx = 0;
@@ -179,6 +221,8 @@ private:
       binIdx = (binIdx + 1) % WX_BINS;
       binSum[binIdx] = 0;
       binCount[binIdx] = 0;
+      dirSin[binIdx] = 0.0f;
+      dirCos[binIdx] = 0.0f;
     }
     lastSec = sec;
   }

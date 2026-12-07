@@ -30,6 +30,16 @@ static WxPacket packet(uint16_t wind, int humidity = 50)
   return p;
 }
 
+// Same, but pointing at the given magnetic heading (degrees)
+static WxPacket packetHeading(uint16_t wind, float headingDeg)
+{
+  WxPacket p = packet(wind);
+  float rad = headingDeg * 3.14159265f / 180.0f;
+  p.mag1 = (int16_t)(WX_COMPASS_CENTER_MAG1 + 187.0f * sinf(rad));
+  p.mag3 = (int16_t)(WX_COMPASS_CENTER_MAG3 + 187.0f * cosf(rad));
+  return p;
+}
+
 static WxStation station()
 {
   WxStation st;
@@ -115,10 +125,10 @@ static void spikesAndGlitches()
   a.add(packet(40000), 2000); // negative glitch from the meter (as unsigned)
   CHECK(fabsf(a.gustMph() - 10.0f) < 0.1f, "glitch ignored, gust %f", a.gustMph());
 
-  // sustained is the average of the last 60 seconds, gust is the peak
+  // sustained is the average of the last 2 minutes, gust is the peak
   WxAggregator b;
   uint32_t t = 0;
-  for (int i = 0; i < 240; i++, t += 250)
+  for (int i = 0; i < 480; i++, t += 250)
   {
     b.add(packet(4300), t);
   }
@@ -126,8 +136,8 @@ static void spikesAndGlitches()
   {
     b.add(packet(8600), t);
   }
-  // last 60 s = 50 s at 10 mph and 10 s at 20 mph
-  CHECK(fabsf(b.sustainedMph() - 11.67f) < 0.4f, "sustained %f", b.sustainedMph());
+  // last 120 s = 110 s at 10 mph and 10 s at 20 mph
+  CHECK(fabsf(b.sustainedMph() - 10.83f) < 0.4f, "sustained %f", b.sustainedMph());
   CHECK(fabsf(b.gustMph() - 20.0f) < 0.1f, "gust %f", b.gustMph());
 
   // calm for 15 minutes, then 30 s of blowing at about 12 mph right before a report:
@@ -142,14 +152,89 @@ static void spikesAndGlitches()
   {
     c.add(packet(5160), u);
   }
-  CHECK(fabsf(c.sustainedMph() - 6.0f) < 0.6f, "blow then report: sustained %f", c.sustainedMph());
+  // 30 s of 12 mph in the last 120 s is a mean of about 3 mph
+  CHECK(fabsf(c.sustainedMph() - 3.0f) < 0.4f, "blow then report: sustained %f", c.sustainedMph());
 
   // after a long silence nothing stale is left
   for (int i = 0; i < 40; i++) // the 3-sample median carries one old reading into the first samples
   {
-    c.add(packet(0), u + 120000 + 50 * i);
+    c.add(packet(0), u + 130000 + 50 * i);
   }
   CHECK(c.sustainedMph() < 0.1f, "stale data cleared: %f", c.sustainedMph());
+}
+
+static float angleDiff(float a, float b)
+{
+  float d = fabsf(a - b);
+  return d > 180.0f ? 360.0f - d : d;
+}
+
+static void directionMean()
+{
+  const float decl = WX_DECLINATION_DEG;
+
+  // headings either side of north average to north, not to south (circular mean)
+  WxAggregator a;
+  uint32_t t = 0;
+  for (int i = 0; i < 200; i++, t += 250)
+  {
+    a.add(packetHeading(4300, (i % 2) ? 350.0f : 10.0f), t);
+  }
+  CHECK(a.hasDirection(), "direction known");
+  CHECK(angleDiff(a.directionDeg(), 360.0f + decl) < 3.0f, "mean of 350 and 10 is north: %f", a.directionDeg());
+
+  // only the last 2 minutes count: 5 minutes at heading 90, then 2 minutes at heading 180
+  WxAggregator b;
+  t = 0;
+  for (int i = 0; i < 5 * 60 * 4; i++, t += 250)
+  {
+    b.add(packetHeading(4300, 90.0f), t);
+  }
+  for (int i = 0; i < 2 * 60 * 4; i++, t += 250)
+  {
+    b.add(packetHeading(4300, 180.0f), t);
+  }
+  CHECK(angleDiff(b.directionDeg(), 180.0f + decl) < 3.0f, "direction from the last 2 minutes: %f", b.directionDeg());
+
+  // stronger wind weighs more: 20 mph from 90 and 10 mph from 180 in the window
+  WxAggregator w;
+  t = 0;
+  for (int i = 0; i < 80 * 4; i++, t += 250)
+  {
+    w.add(packetHeading(8600, 90.0f), t);
+  }
+  for (int i = 0; i < 40 * 4; i++, t += 250)
+  {
+    w.add(packetHeading(4300, 180.0f), t);
+  }
+  float expect = atan2f(2.0f * 80.0f, 0.0f - 1.0f * 40.0f) * 180.0f / 3.14159265f; // east 160, south 40
+  CHECK(angleDiff(w.directionDeg(), expect + decl) < 4.0f, "speed weighted mean: %f, expected %f", w.directionDeg(), expect + decl);
+
+  // blowing earlier in the interval, calm for the last 3 minutes: the last direction is kept
+  WxAggregator f;
+  t = 0;
+  for (int i = 0; i < 60 * 4; i++, t += 250)
+  {
+    f.add(packetHeading(4300, 270.0f), t);
+  }
+  for (int i = 0; i < 3 * 60 * 4; i++, t += 250)
+  {
+    // the vane stays put for the first 5 s of calm (the median filter still passes the last readings),
+    // then the meter swings around while no wind turns the impeller
+    f.add(packetHeading(0, i < 20 ? 270.0f : 45.0f), t);
+  }
+  CHECK(f.hasDirection(), "kept the last direction while calm");
+  CHECK(angleDiff(f.directionDeg(), 270.0f + decl) < 3.0f, "last direction while it turned: %f", f.directionDeg());
+  CHECK(f.sustainedMph() < 0.1f, "calm window, sustained %f", f.sustainedMph());
+  CHECK(fabsf(f.gustMph() - 10.0f) < 0.1f, "gust from earlier in the interval %f", f.gustMph());
+
+  // after a report with no wind at all in the next interval there is no direction
+  f.resetInterval();
+  for (int i = 0; i < 60 * 4; i++, t += 250)
+  {
+    f.add(packetHeading(0, 45.0f), t);
+  }
+  CHECK(!f.hasDirection(), "no wind in the interval, no direction");
 }
 
 static void callsigns()
@@ -278,6 +363,7 @@ int main()
   seaLevel();
   infoField();
   spikesAndGlitches();
+  directionMean();
   callsigns();
   framing();
   learning();
