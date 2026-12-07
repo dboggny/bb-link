@@ -15,7 +15,7 @@ Status: experimental. Tested only with one TH-D74, one TinyPICO, one WFANO-02 me
 
 ## What it reports
 
-Wind direction, sustained wind (rolling 60-second average), gust (peak since the last report), temperature in degrees F, humidity, and pressure converted to sea level using the altitude learned from the phone (raw station pressure is sent if no altitude is known).
+Wind direction and sustained wind (both a 2-minute mean ending at report time, following the NWS CWOP guide; direction is speed-weighted, and falls back to the last direction seen if the wind has been calm), gust (peak since the last report), temperature in degrees F, humidity, and pressure converted to sea level using the altitude learned from the phone (raw station pressure is sent if no altitude is known).
 
 Timing: first report about 60 seconds after the first meter data, then every 10 minutes. A report waits until the meter data is fresh, the callsign and position are known, and the phone has been quiet for 45 seconds, so it never lands on top of the phone app's own beacon. Reports are sent only while the phone is connected over BLE. With no phone connected, nothing is sent and the radio beacons on its own as before.
 
