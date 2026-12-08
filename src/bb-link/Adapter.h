@@ -72,6 +72,8 @@ public:
   void perform();
   Bridge bridge;
   String getAdapterName();
+  // Short LED flashes on top of the normal status pattern (used by the weather meter indicators)
+  bool pulseStatus(uint32_t color, uint8_t count) { return statusIndicator.pulse(color, count); }
 
 private:
 #if defined(ARDUINO_TINYPICO)

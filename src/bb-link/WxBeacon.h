@@ -26,6 +26,8 @@ public:
   void perform();
   // One short line for the serial monitor, for example "call=K2ABC pos=yes alt=no sent=3 next=212s last=ok"
   void statusLine(char *out, size_t cap);
+  // How many weather reports have gone to the radio since boot
+  uint32_t sentTotal() const { return sentCount; }
 
 private:
   WxMeter *meter;

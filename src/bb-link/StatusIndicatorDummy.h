@@ -17,4 +17,6 @@ public:
 
   // Override sleep with an empty body
   void sleep() override {}
+
+  bool pulse(uint32_t color, uint8_t count) override { return false; }
 };

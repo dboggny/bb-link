@@ -26,6 +26,14 @@ WxBeacon *wxBeacon = nullptr;
 unsigned long lastWxReport = 0;
 #define WX_REPORT_INTERVAL 5000 // ms between status lines on the serial monitor
 void reportWx();
+
+// LED indicators for the weather meter, flashed on top of the normal adapter pattern
+#define WX_METER_TICK_INTERVAL 4000 // ms between cyan ticks while the meter is connected
+#define WX_COLOR_METER 0x00FFFF     // cyan, one short tick: meter connected
+#define WX_COLOR_BEACON 0xFFFFFF    // white, two quick flashes: weather report sent to the radio
+unsigned long lastMeterTick = 0;
+uint32_t lastBeaconSent = 0;
+void indicateWx();
 #endif
 
 void setup()
@@ -73,11 +81,34 @@ void loop()
 #if WX_METER_ENABLED
   wxMeter->perform();
   wxBeacon->perform();
+  indicateWx();
   reportWx();
 #endif
 }
 
 #if WX_METER_ENABLED
+// Beacon sent takes priority over the meter tick; a flash that cannot start yet is retried next pass
+void indicateWx()
+{
+  uint32_t sent = wxBeacon->sentTotal();
+  if (sent != lastBeaconSent)
+  {
+    if (adapter->pulseStatus(WX_COLOR_BEACON, 2))
+    {
+      lastBeaconSent = sent;
+    }
+    return;
+  }
+
+  if (wxMeter->isConnected() && millis() - lastMeterTick >= WX_METER_TICK_INTERVAL)
+  {
+    if (adapter->pulseStatus(WX_COLOR_METER, 1))
+    {
+      lastMeterTick = millis();
+    }
+  }
+}
+
 // Bench test output: the latest meter reading next to the link and memory status
 void reportWx()
 {

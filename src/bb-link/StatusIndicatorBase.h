@@ -1,6 +1,8 @@
 #ifndef STATUS_INDICATOR_BASE_H
 #define STATUS_INDICATOR_BASE_H
 
+#include <stdint.h>
+
 enum status_t
 {
   disconnected = 0x00,
@@ -37,6 +39,9 @@ public:
   virtual void set(status_t status) = 0;
   virtual void render() = 0;
   virtual void sleep() = 0;
+  // Brief flashes of an RGB color (0xRRGGBB) on top of the normal pattern.
+  // Returns false, and does nothing, if a pulse is already running or the LED is shutting down.
+  virtual bool pulse(uint32_t color, uint8_t count) = 0;
 };
 
 #endif

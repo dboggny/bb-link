@@ -10,6 +10,8 @@
 #define FLASH_LED_OFF_PERIOD_MS 600
 #define FAST_BLINK_LED_ON_PERIOD_MS 60
 #define FAST_BLINK_LED_OFF_PERIOD_MS 40
+#define PULSE_ON_PERIOD_MS 80
+#define PULSE_OFF_PERIOD_MS 120
 
 class StatusIndicator : public StatusIndicatorBase
 {
@@ -29,11 +31,30 @@ public:
     ledOn = false;
     currentColor = 0;
     currentBrightness = 0;
+    pulseFlashesLeft = 0;
+    pulseOn = false;
   }
 
   void set(status_t new_status)
   {
     status = new_status;
+  }
+
+  bool pulse(uint32_t color, uint8_t count)
+  {
+    if (count == 0 || pulseFlashesLeft > 0 || pulseOn)
+    {
+      return false;
+    }
+    if (status == shutdown || status == batteryShutdown || status == otaFlash)
+    {
+      return false;
+    }
+    pulseColor = color;
+    pulseFlashesLeft = count;
+    pulseOn = false;
+    pulseLast = millis() - PULSE_OFF_PERIOD_MS; // first flash starts right away
+    return true;
   }
 
   void setBrightnessMaybe(int brightness)
@@ -55,8 +76,43 @@ public:
     }
   }
 
+  // Runs a pulse started with pulse(). Returns true while it owns the LED.
+  bool renderPulse()
+  {
+    if (pulseFlashesLeft == 0)
+    {
+      return false;
+    }
+    unsigned long now = millis();
+    unsigned long delta = now - pulseLast;
+    if (pulseOn)
+    {
+      if (delta >= PULSE_ON_PERIOD_MS)
+      {
+        setBrightnessMaybe(0);
+        pulseOn = false;
+        pulseLast = now;
+        pulseFlashesLeft--;
+        // When the last flash ends, the normal pattern takes the LED back on this same call
+        return pulseFlashesLeft > 0;
+      }
+    }
+    else if (delta >= PULSE_OFF_PERIOD_MS)
+    {
+      setColorMaybe(pulseColor);
+      setBrightnessMaybe(STATUS_INDICATOR_DEFAULT_BRIGHTNESS);
+      pulseOn = true;
+      pulseLast = now;
+    }
+    return true;
+  }
+
   void render()
   {
+    if (renderPulse())
+    {
+      return;
+    }
     setColorMaybe(colorForStatus());
 
     switch (modeForStatus())
@@ -205,4 +261,8 @@ private:
   unsigned long lastUpdate;
   u_int32_t currentColor;
   int currentBrightness;
+  u_int32_t pulseColor = 0;
+  uint8_t pulseFlashesLeft = 0;
+  bool pulseOn = false;
+  unsigned long pulseLast = 0;
 };
