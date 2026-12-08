@@ -1,0 +1,15 @@
+# Copy to config.toml and fill in. Latitude and longitude are decimal degrees (west and south are negative).
+callsign = "KD2RCQ"
+ssid = 13                      # weather stations usually use -13
+lat = 40.0000
+lon = -73.0000
+altitude_ft = 25               # your real elevation; remove this line to send raw station pressure
+declination_deg = -13.0        # magnetic declination, east positive (true = magnetic + declination)
+
+tnc_port = "COM5"              # the Mobilinkd's Bluetooth serial port (Device Manager > Ports) or its USB port
+tnc_baud = 9600                # ignored by Bluetooth, used if you connect by USB
+
+interval_seconds = 600         # report every 10 minutes
+first_report_delay_seconds = 60
+path = ["WIDE1-1", "WIDE2-1"]  # a fixed home station can use ["WIDE2-1"] or ["WIDE2-2"]
+# meter_address = ""           # optional: the meter's Bluetooth address, skips scanning
