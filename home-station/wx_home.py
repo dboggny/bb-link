@@ -3,8 +3,9 @@
 wx_home.py - WeatherFlow WEATHERmeter (WFANO-02) to APRS weather beacon, for a home station.
 
 Reads the meter over Bluetooth LE, builds the same APRS weather report as the B.B. Link
-firmware (wx-aprs-beacon branch), and sends it as a KISS frame to a Mobilinkd TNC over its
-Bluetooth serial port (a COM port on Windows). The TNC and radio do the transmitting.
+firmware (wx-aprs-beacon branch), and sends it as a KISS frame either to a Mobilinkd TNC over
+its Bluetooth serial port (output = "serial", a COM port on Windows) or to a software TNC's
+KISS TCP port (output = "tcp", Soundmodem is 127.0.0.1 port 8100). The TNC and radio transmit.
 
 Nothing is sent to the internet. Reports only reach aprs.fi if an iGate hears the radio.
 
@@ -19,6 +20,7 @@ test_wx_home.py checks it against that C++ code.
 import argparse
 import asyncio
 import math
+import socket
 import struct
 import sys
 import time
@@ -269,9 +271,16 @@ def load_config(path):
         sys.exit("Python 3.11 or newer is needed (for the TOML config file).")
     with open(path, "rb") as f:
         c = tomllib.load(f)
-    for key in ("callsign", "lat", "lon", "declination_deg", "tnc_port"):
+    c.setdefault("output", "serial")
+    if c["output"] not in ("serial", "tcp"):
+        sys.exit("config.toml: output must be \"serial\" or \"tcp\"")
+    required = ["callsign", "lat", "lon", "declination_deg"]
+    required.append("tnc_port" if c["output"] == "serial" else "kiss_port")
+    for key in required:
         if key not in c:
             sys.exit("config.toml is missing '%s'" % key)
+    c.setdefault("kiss_host", "127.0.0.1")
+    c.setdefault("tnc_port", "")
     c.setdefault("ssid", 13)
     c.setdefault("tnc_baud", 9600)
     c.setdefault("interval_seconds", 600)
@@ -283,7 +292,7 @@ def load_config(path):
     return c
 
 
-def send_to_tnc(port, baud, frame, tries=3):
+def send_to_tnc(port, baud, frame, tries=3, retry_delay=5):
     import serial  # pyserial
     for attempt in range(1, tries + 1):
         try:
@@ -295,8 +304,30 @@ def send_to_tnc(port, baud, frame, tries=3):
             return True
         except (serial.SerialException, OSError) as e:
             log("TNC: send failed (try %d of %d): %s" % (attempt, tries, e))
-            time.sleep(5)
+            time.sleep(retry_delay)
     return False
+
+
+def send_to_kiss_tcp(host, port, frame, tries=3, retry_delay=5):
+    """Send one KISS frame to a software TNC's KISS TCP port (Soundmodem: 127.0.0.1 port 8100)."""
+    for attempt in range(1, tries + 1):
+        try:
+            # Connect, write, close, like the serial path, so the port is free between reports.
+            with socket.create_connection((host, port), timeout=5) as s:
+                s.sendall(frame)
+                time.sleep(0.5)
+            return True
+        except OSError as e:
+            log("KISS TCP %s:%d: send failed (try %d of %d): %s. Is Soundmodem running with its "
+                "KISS server enabled on that port?" % (host, port, attempt, tries, e))
+            time.sleep(retry_delay)
+    return False
+
+
+def send_frame(cfg, frame):
+    if cfg["output"] == "tcp":
+        return send_to_kiss_tcp(cfg["kiss_host"], cfg["kiss_port"], frame)
+    return send_to_tnc(cfg["tnc_port"], cfg["tnc_baud"], frame)
 
 
 async def meter_task(agg, cfg, state):
@@ -367,8 +398,8 @@ async def run(cfg, dry_run, once):
                     if dry_run:
                         log("Dry run: not sent (%d byte KISS frame)" % len(frame))
                     else:
-                        ok = await asyncio.to_thread(send_to_tnc, cfg["tnc_port"], cfg["tnc_baud"], frame)
-                        log("TNC: sent" if ok else "TNC: gave up on this report")
+                        ok = await asyncio.to_thread(send_frame, cfg, frame)
+                        log("Sent to the TNC" if ok else "Gave up on this report")
                     if ok:
                         agg.reset_interval()
                     if once:
@@ -380,7 +411,7 @@ async def run(cfg, dry_run, once):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="WEATHERmeter to APRS weather beacon through a Mobilinkd TNC")
+    ap = argparse.ArgumentParser(description="WEATHERmeter to APRS weather beacon through a Mobilinkd TNC or a KISS TCP port")
     ap.add_argument("--config", default="config.toml")
     ap.add_argument("--dry-run", action="store_true", help="print reports, do not use the TNC")
     ap.add_argument("--once", action="store_true", help="send one report, then exit")

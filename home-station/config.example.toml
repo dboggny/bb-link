@@ -6,8 +6,15 @@ lon = -73.0000
 altitude_ft = 25               # your real elevation; remove this line to send raw station pressure
 declination_deg = -13.0        # magnetic declination, east positive (true = magnetic + declination)
 
-tnc_port = "COM5"              # the Mobilinkd's Bluetooth serial port (Device Manager > Ports) or its USB port
+output = "serial"             # "serial" = Mobilinkd COM port, "tcp" = KISS TCP port of a software TNC (Soundmodem)
+
+# output = "serial": the Mobilinkd's Bluetooth serial port (Device Manager > Ports) or its USB port
+tnc_port = "COM5"
 tnc_baud = 9600                # ignored by Bluetooth, used if you connect by USB
+
+# output = "tcp": Soundmodem's KISS server (Settings > Devices, KISS Server Port, usually 8100, must be enabled)
+# kiss_host = "127.0.0.1"
+# kiss_port = 8100
 
 interval_seconds = 600         # report every 10 minutes
 first_report_delay_seconds = 60

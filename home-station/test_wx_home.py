@@ -138,5 +138,84 @@ class Pieces(unittest.TestCase):
         self.assertLess(min(d, 360 - d), 2.0)
 
 
+class OutputTests(unittest.TestCase):
+    def _config(self, text):
+        import os
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False) as f:
+            f.write(text)
+        try:
+            return w.load_config(f.name)
+        finally:
+            os.unlink(f.name)
+
+    BASE = 'callsign = "KD2RCQ"\nlat = 40.0\nlon = -73.0\ndeclination_deg = -13.0\n'
+
+    def test_tcp_sends_exact_frame(self):
+        import socket
+        import threading
+        frame = w.build_kiss_frame("APZBBL", "KD2RCQ-13", ["WIDE1-1", "WIDE2-1"],
+                                   "!4043.84N/07336.10W_286/006g012t071r...p...P...h55b10163")
+        server = socket.socket()
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        got = []
+
+        def accept():
+            conn, _ = server.accept()
+            with conn:
+                data = b""
+                while True:
+                    chunk = conn.recv(4096)
+                    if not chunk:
+                        break
+                    data += chunk
+                got.append(data)
+
+        t = threading.Thread(target=accept)
+        t.start()
+        ok = w.send_to_kiss_tcp("127.0.0.1", server.getsockname()[1], frame, tries=1, retry_delay=0)
+        t.join(5)
+        server.close()
+        self.assertTrue(ok)
+        self.assertEqual(got, [frame])
+
+    def test_tcp_nothing_listening_returns_false(self):
+        import socket
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+        s.close()  # port is now closed
+        self.assertFalse(w.send_to_kiss_tcp("127.0.0.1", port, b"\xc0\x00\xc0", tries=2, retry_delay=0))
+
+    def test_send_frame_picks_output(self):
+        calls = []
+        orig = (w.send_to_tnc, w.send_to_kiss_tcp)
+        w.send_to_tnc = lambda *a, **k: calls.append(("serial",) + a) or True
+        w.send_to_kiss_tcp = lambda *a, **k: calls.append(("tcp",) + a) or True
+        try:
+            w.send_frame({"output": "tcp", "kiss_host": "127.0.0.1", "kiss_port": 8100,
+                          "tnc_port": "", "tnc_baud": 9600}, b"x")
+            w.send_frame({"output": "serial", "kiss_host": "127.0.0.1", "kiss_port": 8100,
+                          "tnc_port": "COM5", "tnc_baud": 9600}, b"y")
+        finally:
+            w.send_to_tnc, w.send_to_kiss_tcp = orig
+        self.assertEqual(calls, [("tcp", "127.0.0.1", 8100, b"x"), ("serial", "COM5", 9600, b"y")])
+
+    def test_config_tcp_needs_no_com_port(self):
+        c = self._config(self.BASE + 'output = "tcp"\nkiss_port = 8100\n')
+        self.assertEqual((c["output"], c["kiss_host"], c["kiss_port"]), ("tcp", "127.0.0.1", 8100))
+
+    def test_config_default_is_serial_and_needs_port(self):
+        with self.assertRaises(SystemExit):
+            self._config(self.BASE)
+        c = self._config(self.BASE + 'tnc_port = "COM5"\n')
+        self.assertEqual((c["output"], c["tnc_port"]), ("serial", "COM5"))
+
+    def test_config_rejects_unknown_output(self):
+        with self.assertRaises(SystemExit):
+            self._config(self.BASE + 'output = "usb"\n')
+
+
 if __name__ == "__main__":
     unittest.main()
