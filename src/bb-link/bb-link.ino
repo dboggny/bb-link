@@ -79,6 +79,10 @@ void loop()
   adapter->perform();
 
 #if WX_METER_ENABLED
+  if (adapter->bridge.isReady())
+  {
+    wxMeter->linksAreUp();
+  }
   wxMeter->perform();
   wxBeacon->perform();
   indicateWx();

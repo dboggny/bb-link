@@ -5,7 +5,8 @@
 #define WX_SERVICE_UUID "961f0001-d2d6-43e3-a417-3bb8217e0e01"
 #define WX_DATA_UUID "961f0005-d2d6-43e3-a417-3bb8217e0e01"
 #define WX_NAME_PREFIX "WFANO"       // Meter advertises as "WFANO-02 305"
-#define WX_FIRST_ATTEMPT_DELAY 5000  // Let the radio and phone links come up first
+#define WX_FIRST_ATTEMPT_DELAY 5000  // After the radio and phone links are up, wait this long before the first scan
+#define WX_LINKS_WAIT_MS 120000      // Scan anyway if the radio and phone are still not both up after this long
 #define WX_RETRY_INTERVAL 15000      // Wait between connection attempts
 #define WX_SCAN_SECONDS 6            // Length of one scan
 #define WX_TASK_STACK 8192
@@ -65,7 +66,9 @@ void WxMeter::init()
   Log.traceln("WX: init");
   activeMeter = this;
   state = wxIdle;
-  nextAttemptMs = millis() + WX_FIRST_ATTEMPT_DELAY;
+  released = false;
+  initMs = millis();
+  nextAttemptMs = initMs + WX_FIRST_ATTEMPT_DELAY;
 }
 
 void WxMeter::perform()
@@ -79,6 +82,28 @@ void WxMeter::perform()
       scheduleRetry();
     }
     return;
+  }
+
+  // Start order: radio, then phone, then the meter. The first scan waits until the main loop
+  // reports both links up (linksAreUp), or gives up waiting after WX_LINKS_WAIT_MS. Once
+  // released, later retries do not depend on the radio or phone.
+  if (!released)
+  {
+    if (linksUp)
+    {
+      released = true;
+      nextAttemptMs = millis() + WX_FIRST_ATTEMPT_DELAY;
+      Log.infoln("WX: radio and phone are up, looking for the meter");
+    }
+    else if (millis() - initMs >= WX_LINKS_WAIT_MS)
+    {
+      released = true;
+      Log.warningln("WX: radio and phone not both up after %u s, looking for the meter anyway", (unsigned)(WX_LINKS_WAIT_MS / 1000));
+    }
+    else
+    {
+      return;
+    }
   }
 
   if (state != wxIdle || (int32_t)(millis() - nextAttemptMs) < 0)

@@ -54,7 +54,7 @@ LED: two short flashes on top of the normal adapter pattern, so you can see the 
 
 - It only sends while a phone is connected. Sending with no phone would mean switching the radio in and out of KISS mode, which is not done yet.
 - Temperature, humidity and pressure have not been checked against a calibrated reference.
-- On power-up the meter and phone links can drop for up to a minute while the radio link comes up. If the phone app sits on "searching", reset the adapter. The phone app's first beacon after connecting can be lost during this time.
+- On power-up the meter and phone links could drop for up to a minute while the radio link came up, and the phone app could sit on "searching" until the adapter was reset. The meter scan now waits until the radio and the phone are both connected (it scans anyway after 2 minutes), so the start order is radio, phone, meter. If the phone app still sits on "searching", reset the adapter. The phone app's first beacon after connecting can still be lost during this time.
 - The aprs.fi weather page only shows a packet if an iGate hears your transmission. A handheld indoors may not be heard.
 - The sketch uses about 94 percent of program space on the TinyPICO.
 

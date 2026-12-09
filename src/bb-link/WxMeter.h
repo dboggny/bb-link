@@ -32,6 +32,9 @@ public:
   bool isConnected();
   bool getLatest(WxPacket *out, uint32_t *ageMs);
   uint32_t packetCount();
+  // Called by the main loop while the radio and the phone are both connected. The first meter
+  // scan waits for this (see perform()).
+  void linksAreUp() { linksUp = true; }
 
   // Used by the connect task and the BLE callbacks
   void connectTask();
@@ -42,6 +45,9 @@ public:
 private:
   volatile wx_meter_state_t state = wxIdle;
   uint32_t nextAttemptMs = 0;
+  volatile bool linksUp = false;
+  bool released = false;
+  uint32_t initMs = 0;
 
   BLEClient *client = nullptr;
   bool haveAddress = false;
