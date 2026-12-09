@@ -41,6 +41,8 @@ All are one-line constants. Edit them and reflash.
 
 Serial output: a `WX:` line every 5 seconds with meter, radio and phone state and the raw readings, and a `WXB:` line with the call, position, altitude, send count and seconds to the next report. `WX:` log lines are printed when a report is sent or skipped.
 
+LED: two short flashes on top of the normal adapter pattern, so you can see the weather side without a laptop. A cyan tick every 4 seconds means the meter is connected (no ticks while it is disconnected or scanning). Two quick white flashes mean a weather report was just sent to the radio. The normal radio and phone colors resume after each flash, and no flashes are shown during shutdown or an OTA update. The interval and colors are `WX_METER_TICK_INTERVAL`, `WX_COLOR_METER` and `WX_COLOR_BEACON` in `src/bb-link/bb-link.ino`.
+
 ## Meter notes
 
 - Wind speed is derived with `mph = word0 / 430`, and 0 below 300. This factor came from GPS-referenced car runs on one meter and is accurate to about plus or minus 15 to 20 percent in the 5 to 30 mph range. Light winds read a little low, and above about 35 mph it reads high. A public template for another WeatherFlow model uses a different scale, so other units may differ.
