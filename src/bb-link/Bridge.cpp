@@ -926,7 +926,14 @@ void Bridge::btcDisconnectedExit()
 void Bridge::btcConnectedEnter()
 {
   Log.infoln("BTC: connected");
+  btcConnectedAtMs = millis();
   clearAllPendingBTCData();
+
+  // The phone got here first, so its connect handler had no radio to set up. Do it now.
+  if (useRigControl && bleStateMachine.isInState(bleConnectedState))
+  {
+    prepareRadioForKISS();
+  }
 }
 
 void Bridge::btcConnectedUpdate()
@@ -1017,58 +1024,89 @@ void Bridge::bleConnectedEnter()
     vfo = vfoUnknown;
     previousTNCMode = tncUnknown;
 
-    // Make sure there is a radio to talk to
+    // Make sure there is a radio to talk to. If the radio is not connected yet,
+    // btcConnectedEnter() does this when it is.
     if (btcStateMachine.isInState(btcConnectedState))
     {
-      /*
-      * We don't know what TNC mode the radio is in. If the KISS TNC is already on,
-      * we can't send any commands to the radio, so we have to exit it first.
-      */
-      if (thd7x.isKISSMode())
+      prepareRadioForKISS();
+    }
+  }
+}
+
+/*
+  Reads the radio's TNC mode, VFO and callsign, then switches it to KISS. Runs once the phone and
+  the radio are both connected, from whichever of the two connected last.
+
+  The radio does not answer commands for a moment after it connects, so this waits until it has
+  been connected for WX_RADIO_SETTLE_MS, and tries the mode read up to WX_MODE_READ_TRIES times.
+*/
+void Bridge::prepareRadioForKISS()
+{
+  uint32_t sinceRadioMs = millis() - btcConnectedAtMs;
+  if (sinceRadioMs < WX_RADIO_SETTLE_MS)
+  {
+    Log.infoln("BLE: letting the radio settle for %u ms", (unsigned)(WX_RADIO_SETTLE_MS - sinceRadioMs));
+    delay(WX_RADIO_SETTLE_MS - sinceRadioMs);
+  }
+
+  /*
+  * We don't know what TNC mode the radio is in. If the KISS TNC is already on,
+  * we can't send any commands to the radio, so we have to exit it first.
+  */
+  if (thd7x.isKISSMode())
+  {
+    Log.traceln("BLE: already in KISS mode");
+    previousTNCMode = tncKISS;
+    thd7x.exitKISS();
+  }
+
+  // Figure out which VFO is active for KISS mode
+  tnc_mode_t mode;
+  bool gotMode = false;
+  for (int attempt = 1; attempt <= WX_MODE_READ_TRIES && !gotMode; attempt++)
+  {
+    if (attempt > 1)
+    {
+      Log.warningln("BLE: retrying the TNC mode read (%d of %d)", attempt, WX_MODE_READ_TRIES);
+      delay(WX_MODE_RETRY_MS);
+    }
+    gotMode = thd7x.getTNC(&vfo, &mode);
+  }
+
+  if (gotMode)
+  {
+    Log.infoln("BLE: vfo: %d", vfo);
+    Log.infoln("BLE: mode: %d", mode);
+
+    if (previousTNCMode == tncUnknown)
+    {
+      previousTNCMode = mode;
+    }
+
+    // The radio's own callsign, for the weather beacon (nothing to type in)
+    char radioCall[CMD_CALLSIGN_LEN];
+    if (thd7x.getCallsign(radioCall, sizeof(radioCall)))
+    {
+      WxStation s;
+      portENTER_CRITICAL(&wxMux);
+      s = wxStation;
+      portEXIT_CRITICAL(&wxMux);
+      if (wxSetCallsign(&s, radioCall))
       {
-        Log.traceln("BLE: already in KISS mode");
-        previousTNCMode = tncKISS;
-        thd7x.exitKISS();
-      }
-
-      // Figure out which VFO is active for KISS mode
-      tnc_mode_t mode;
-      if (thd7x.getTNC(&vfo, &mode))
-      {
-        Log.infoln("BLE: vfo: %d", vfo);
-        Log.infoln("BLE: mode: %d", mode);
-
-        if (previousTNCMode == tncUnknown)
-        {
-          previousTNCMode = mode;
-        }
-
-        // The radio's own callsign, for the weather beacon (nothing to type in)
-        char radioCall[CMD_CALLSIGN_LEN];
-        if (thd7x.getCallsign(radioCall, sizeof(radioCall)))
-        {
-          WxStation s;
-          portENTER_CRITICAL(&wxMux);
-          s = wxStation;
-          portEXIT_CRITICAL(&wxMux);
-          if (wxSetCallsign(&s, radioCall))
-          {
-            Log.infoln("WX: radio callsign %s", s.call);
-            wxSetStation(s);
-          }
-        }
-
-        // As long as BLE is connected, we want the radio to be in KISS mode so application
-        // can send data to the radio
-        thd7x.setTNC(vfo, tncKISS);
-      }
-      else
-      {
-        Log.errorln("BLE: failed to get TNC mode and VFO!!!");
-        vfo = vfoUnknown;
-        previousTNCMode = tncUnknown;
+        Log.infoln("WX: radio callsign %s", s.call);
+        wxSetStation(s);
       }
     }
+
+    // As long as BLE is connected, we want the radio to be in KISS mode so application
+    // can send data to the radio
+    thd7x.setTNC(vfo, tncKISS);
+  }
+  else
+  {
+    Log.errorln("BLE: failed to get TNC mode and VFO!!!");
+    vfo = vfoUnknown;
+    previousTNCMode = tncUnknown;
   }
 }
 

@@ -14,6 +14,11 @@
 
 // After the phone app connects, ignore the altitude in its beacons for this long (its GPS altitude is wrong at first)
 #define WX_IGNORE_ALT_MS 120000UL
+// The radio does not answer commands for a moment after it connects: wait this long before the first one,
+// and try the TNC mode read this many times, WX_MODE_RETRY_MS apart
+#define WX_RADIO_SETTLE_MS 3000UL
+#define WX_MODE_READ_TRIES 3
+#define WX_MODE_RETRY_MS 2000UL
 #include "FiniteStateMachine.h"
 #include "KISSInterceptor.h"
 #include "WxAprs.h"
@@ -87,6 +92,8 @@ private:
   volatile uint32_t wxLastPhoneFrameMs = 0;
   volatile bool wxPhoneFrameSeen = false;
   volatile uint32_t wxIgnoreAltUntilMs = 0;
+  uint32_t btcConnectedAtMs = 0;
+  void prepareRadioForKISS();
   void wxLearnFromPhone(const uint8_t *data, size_t len);
   void wxSetStation(const WxStation &s);
 
